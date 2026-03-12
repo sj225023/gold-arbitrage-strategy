@@ -1,0 +1,62 @@
+# 行情接入与价差通道引擎配置
+# 黄金价差套利策略 - 行情模块
+
+# =====================
+# 行情源配置
+# =====================
+quotes:
+  # 主腿：PAXGUSDT.P (Gate.io 永续合约)
+  paxg:
+    exchange: gateio
+    symbol: PAXGUSDT.P
+    type: perpetual
+    timeframe: 1m
+
+  # 副腿：XAUUSD50 (TradFi 数据源)
+  xauusd:
+    source: tradfi          # TradFi 数据源；可替换为 'mock' 用于本地测试
+    symbol: XAUUSD50
+    timeframe: 1m
+
+# =====================
+# 通道指标配置
+# =====================
+channel:
+  # ATR 参数
+  atr_period: 14
+  atr_multiplier: 1.5  # 上下轨 = spread_mid ± ATR * multiplier
+
+  # 中线参数
+  ma_period: 20
+  ma_type: ema  # sma | ema
+
+  # 价差计算方式
+  spread_type: ratio  # ratio | basis | log_ratio
+  # ratio: spread = PAXGUSDT.P / XAUUSD50
+  # basis: spread = PAXGUSDT.P - XAUUSD50 * contract_multiplier
+  # log_ratio: spread = log(PAXGUSDT.P) - log(XAUUSD50)
+
+# =====================
+# 输出配置
+# =====================
+output:
+  # 数据存储路径
+  data_dir: ./data/spreads
+
+  # 实时推送配置
+  websocket:
+    enabled: true
+    port: 8765
+
+  # 缓存配置
+  cache:
+    enabled: true
+    max_bars: 1000  # 最大缓存K线数
+
+# =====================
+# 日志配置
+# =====================
+logging:
+  level: INFO
+  file: logs/quote_engine.log
+  rotation: 10M

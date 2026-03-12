@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>黄金价差套利 - 监控面板</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f1117; color: #e2e8f0; min-height: 100vh; }
+  header { background: #1a1d2e; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #2d3748; }
+  header h1 { font-size: 18px; font-weight: 600; color: #90cdf4; }
+  .status-dot { width: 10px; height: 10px; border-radius: 50%; background: #48bb78; display: inline-block; margin-right: 6px; animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+  .grid { display: grid; grid-template-columns: 300px 1fr; grid-template-rows: auto 1fr; gap: 16px; padding: 16px; max-width: 1400px; margin: 0 auto; }
+  .card { background: #1a1d2e; border: 1px solid #2d3748; border-radius: 12px; padding: 16px; }
+  .card h2 { font-size: 13px; font-weight: 600; color: #718096; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 12px; }
+  /* Left column */
+  .left-col { grid-column: 1; grid-row: 1 / 3; display: flex; flex-direction: column; gap: 16px; }
+  /* Right column */
+  .right-top { grid-column: 2; grid-row: 1; }
+  .right-bottom { grid-column: 2; grid-row: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+  /* Param inputs */
+  .param-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13px; }
+  .param-row label { color: #a0aec0; }
+  .param-row input { width: 70px; background: #2d3748; border: 1px solid #4a5568; border-radius: 6px; padding: 4px 8px; color: #e2e8f0; font-size: 13px; text-align: right; }
+  .btn { width: 100%; padding: 8px; background: #3182ce; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-size: 13px; margin-top: 8px; }
+  .btn:hover { background: #2b6cb0; }
+
+  /* Prices */
+  .price-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .price-box { background: #2d3748; border-radius: 8px; padding: 12px; text-align: center; }
+  .price-box .label { font-size: 11px; color: #718096; margin-bottom: 4px; }
+  .price-box .value { font-size: 22px; font-weight: 700; }
+  .price-box .change { font-size: 11px; margin-top: 2px; }
+  .up { color: #48bb78; } .dn { color: #fc8181; }
+
+  /* Spread stat */
+  .spread-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .stat-box { background: #2d3748; border-radius: 8px; padding: 10px; text-align: center; }
+  .stat-box .slabel { font-size: 10px; color: #718096; }
+  .stat-box .sval { font-size: 14px; font-weight: 600; margin-top: 2px; }
+
+  /* Position */
+  .pos-row { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; border-bottom: 1px solid #2d3748; }
+  .pos-row:last-child { border: none; }
+  .pos-row .k { color: #a0aec0; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; }
+  .badge-long { background: #276749; color: #9ae6b4; }
+  .badge-short { background: #742a2a; color: #fc8181; }
+  .badge-none { background: #2d3748; color: #718096; }
+
+  /* Signals */
+  .signal-list { max-height: 180px; overflow-y: auto; }
+  .signal-item { display: flex; gap: 10px; font-size: 12px; padding: 5px 0; border-bottom: 1px solid #2d3748; }
+  .signal-item:last-child { border: none; }
+  .signal-time { color: #718096; min-width: 60px; }
+  .signal-type { min-width: 80px; }
+  .sig-open-long { color: #48bb78; }
+  .sig-open-short { color: #fc8181; }
+  .sig-close { color: #f6ad55; }
+  .sig-sl { color: #e53e3e; }
+
+  canvas { max-height: 280px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚡ 黄金价差套利监控面板 · PAXGUSDT.P / XAUUSD50</h1>
+  <div><span class="status-dot"></span><span style="font-size:13px;color:#68d391">模拟运行中</span><span style="font-size:12px;color:#718096;margin-left:16px" id="clock"></span></div>
+</header>
+
+<div class="grid">
+  <!-- LEFT: Params + Position -->
+  <div class="left-col">
+    <div class="card">
+      <h2>参数配置</h2>
+      <div class="param-row"><label>ATR 周期</label><input id="p-atr" type="number" value="14" min="5" max="50"></div>
+      <div class="param-row"><label>ATR 倍数</label><input id="p-mult" type="number" value="1.5" min="0.5" max="5" step="0.1"></div>
+      <div class="param-row"><label>MA 周期</label><input id="p-ma" type="number" value="20" min="5" max="100"></div>
+      <div class="param-row"><label>最大仓位 (USD)</label><input id="p-pos" type="number" value="10000" min="1000" step="1000"></div>
+      <div class="param-row"><label>止损幅度 (%)</label><input id="p-sl" type="number" value="0.5" min="0.1" max="5" step="0.1"></div>
+      <div class="param-row"><label>每日亏损上限</label><input id="p-dl" type="number" value="500" min="100" step="100"></div>
+      <button class="btn" onclick="applyParams()">应用参数</button>
+    </div>
+
+    <div class="card">
+      <h2>当前持仓</h2>
+      <div id="pos-content">
+        <div class="pos-row"><span class="k">状态</span><span class="badge badge-none">空仓</span></div>
+        <div class="pos-row"><span class="k">方向</span><span id="pos-dir">—</span></div>
+        <div class="pos-row"><span class="k">开仓价差</span><span id="pos-entry">—</span></div>
+        <div class="pos-row"><span class="k">止损价差</span><span id="pos-stop">—</span></div>
+        <div class="pos-row"><span class="k">持仓时间</span><span id="pos-time">—</span></div>
+        <div class="pos-row"><span class="k">浮动盈亏</span><span id="pos-pnl">—</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>交易信号</h2>
+      <div class="signal-list" id="signal-list"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT TOP: Chart -->
+  <div class="card right-top">
+    <h2>价差通道实时图</h2>
+    <canvas id="spreadChart"></canvas>
+  </div>
+
+  <!-- RIGHT BOTTOM -->
+  <div class="right-bottom">
+    <div class="card">
+      <h2>行情</h2>
+      <div class="price-grid">
+        <div class="price-box"><div class="label">PAXGUSDT.P</div><div class="value" id="paxg-price">—</div><div class="change" id="paxg-chg"></div></div>
+        <div class="price-box"><div class="label">XAUUSD50</div><div class="value" id="xau-price">—</div><div class="change" id="xau-chg"></div></div>
+      </div>
+      <div class="spread-stats">
+        <div class="stat-box"><div class="slabel">Spread</div><div class="sval" id="s-spread">—</div></div>
+        <div class="stat-box"><div class="slabel">中线</div><div class="sval" id="s-mid">—</div></div>
+        <div class="stat-box"><div class="slabel">上轨</div><div class="sval up" id="s-upper">—</div></div>
+        <div class="stat-box"><div class="slabel">下轨</div><div class="sval dn" id="s-lower">—</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>风控状态</h2>
+      <div class="pos-row"><span class="k">今日 PnL</span><span id="rc-dpnl">$0.00</span></div>
+      <div class="pos-row"><span class="k">每日亏损上限</span><span id="rc-dlimit" style="color:#fc8181">$500</span></div>
+      <div class="pos-row"><span class="k">通道状态</span><span id="rc-cstate" style="color:#68d391">in_channel</span></div>
+      <div class="pos-row"><span class="k">ATR</span><span id="rc-atr">—</span></div>
+      <div class="pos-row"><span class="k">总交易次数</span><span id="rc-trades">0</span></div>
+      <div class="pos-row"><span class="k">运行模式</span><span style="color:#f6ad55">模拟 (dry_run)</span></div>
+      <div style="margin-top:12px;padding:10px;background:#2d3748;border-radius:8px;font-size:11px;color:#a0aec0;line-height:1.6">
+        ⚠️ 本面板为模拟演示，使用随机数据。历史表现不代表未来收益，投资有风险，入市需谨慎。
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────
+const MAXLEN = 60;
+const labels = [];
+const spreadData = [], midData = [], upperData = [], lowerData = [];
+
+let paxgPrev = 3050, xauPrev = 3000;
+let params = { atrPeriod: 14, atrMult: 1.5, maPeriod: 20, maxPosUsd: 10000, slPct: 0.005, dlLimit: 500 };
+let position = null;
+let dailyPnl = 0, tradeCount = 0;
+const signals = [];
+
+// Spread history buffers for ATR & MA calc
+const spreadBuf = [];
+
+// ─── Chart ───────────────────────────────────────────────────────
+const ctx = document.getElementById('spreadChart').getContext('2d');
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels,
+    datasets: [
+      { label: 'Spread', data: spreadData, borderColor: '#90cdf4', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+      { label: '中线',   data: midData,    borderColor: '#f6ad55', borderWidth: 1.5, pointRadius: 0, borderDash: [5,3], tension: 0.3 },
+      { label: '上轨',   data: upperData,  borderColor: '#68d391', borderWidth: 1,   pointRadius: 0, borderDash: [3,3], tension: 0.3, fill: false },
+      { label: '下轨',   data: lowerData,  borderColor: '#fc8181', borderWidth: 1,   pointRadius: 0, borderDash: [3,3], tension: 0.3, fill: false },
+    ]
+  },
+  options: {
+    animation: false,
+    responsive: true,
+    maintainAspectRatio: true,
+    interaction: { mode: 'index', intersect: false },
+    plugins: { legend: { labels: { color: '#a0aec0', font: { size: 11 } } } },
+    scales: {
+      x: { ticks: { color: '#718096', font:{size:10} }, grid: { color: '#2d3748' } },
+      y: { ticks: { color: '#718096', font:{size:10} }, grid: { color: '#2d3748' } }
+    }
+  }
+});
+
+// ─── Helpers ─────────────────────────────────────────────────────
+function calcEMA(data, period) {
+  if (data.length < period) return data.reduce((a,b)=>a+b,0)/data.length;
+  const k = 2/(period+1);
+  let ema = data.slice(0,period).reduce((a,b)=>a+b,0)/period;
+  for (let i = period; i < data.length; i++) ema = data[i]*k + ema*(1-k);
+  return ema;
+}
+function calcATR(buf, period) {
+  if (buf.length < 2) return 0.001;
+  const trs = [];
+  for (let i = 1; i < buf.length; i++) trs.push(Math.abs(buf[i]-buf[i-1]));
+  return trs.slice(-period).reduce((a,b)=>a+b,0)/Math.min(trs.length, period);
+}
+
+function fmt(n, d=6) { return n.toFixed(d); }
+function fmtUsd(n) { return (n>=0?'+':'')+n.toFixed(2); }
+
+function pushSignal(type, spread, cls) {
+  const now = new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  signals.unshift({time:now, type, spread, cls});
+  if (signals.length>20) signals.pop();
+  renderSignals();
+}
+function renderSignals() {
+  const el = document.getElementById('signal-list');
+  el.innerHTML = signals.map(s=>`
+    <div class="signal-item">
+      <span class="signal-time">${s.time}</span>
+      <span class="signal-type ${s.cls}">${s.type}</span>
+      <span>${fmt(s.spread)}</span>
+    </div>`).join('');
+}
+
+// ─── Main tick ───────────────────────────────────────────────────
+function tick() {
+  // Simulate price movement
+  paxgPrev += (Math.random()-0.5)*3;
+  xauPrev  += (Math.random()-0.5)*2.5;
+  const paxg = Math.max(2800, paxgPrev);
+  const xau  = Math.max(2800, xauPrev);
+  const spread = paxg / xau;
+
+  spreadBuf.push(spread);
+  if (spreadBuf.length > 200) spreadBuf.shift();
+
+  const mid   = calcEMA(spreadBuf, params.maPeriod);
+  const atr   = calcATR(spreadBuf, params.atrPeriod);
+  const upper = mid + atr * params.atrMult;
+  const lower = mid - atr * params.atrMult;
+
+  // Chart
+  const t = new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  labels.push(t); spreadData.push(spread); midData.push(mid); upperData.push(upper); lowerData.push(lower);
+  if (labels.length > MAXLEN) { labels.shift(); spreadData.shift(); midData.shift(); upperData.shift(); lowerData.shift(); }
+  chart.update();
+
+  // Update DOM: prices
+  const paxgChg = paxg - paxgPrev + (Math.random()-0.5)*3;
+  document.getElementById('paxg-price').textContent = paxg.toFixed(2);
+  document.getElementById('paxg-chg').textContent = (paxgChg>=0?'+':'')+paxgChg.toFixed(2);
+  document.getElementById('paxg-chg').className = 'change '+(paxgChg>=0?'up':'dn');
+  document.getElementById('xau-price').textContent  = xau.toFixed(2);
+
+  document.getElementById('s-spread').textContent = fmt(spread);
+  document.getElementById('s-mid').textContent    = fmt(mid);
+  document.getElementById('s-upper').textContent  = fmt(upper);
+  document.getElementById('s-lower').textContent  = fmt(lower);
+  document.getElementById('rc-atr').textContent   = fmt(atr);
+
+  // Channel state
+  let cstate = 'in_channel', ccolor = '#68d391';
+  if (spread > upper) { cstate = 'above_upper'; ccolor = '#fc8181'; }
+  else if (spread < lower) { cstate = 'below_lower'; ccolor = '#90cdf4'; }
+  else if (Math.abs(spread-mid) < atr*0.3) { cstate = 'near_mid'; ccolor = '#f6ad55'; }
+  document.getElementById('rc-cstate').textContent = cstate;
+  document.getElementById('rc-cstate').style.color = ccolor;
+
+  // Signal logic
+  if (!position) {
+    if (spread > upper) {
+      position = { dir:'SHORT', entry:spread, stop:spread*(1+params.slPct), entryTime:Date.now() };
+      pushSignal('开空 PAXG','sig-open-short',spread);
+    } else if (spread < lower) {
+      position = { dir:'LONG', entry:spread, stop:spread*(1-params.slPct), entryTime:Date.now() };
+      pushSignal('开多 PAXG','sig-open-long', spread);
+    }
+  } else {
+    const holdMin = (Date.now()-position.entryTime)/60000;
+    let closeReason = null;
+    if (Math.abs(spread-mid) < atr*0.3) closeReason='near_mid';
+    else if (position.dir==='LONG'  && spread<position.stop) closeReason='stop_loss';
+    else if (position.dir==='SHORT' && spread>position.stop) closeReason='stop_loss';
+    else if (holdMin > 60) closeReason='timeout';
+
+    if (closeReason) {
+      const pnl = (position.dir==='LONG'? (spread-position.entry):(position.entry-spread)) * params.maxPosUsd - params.maxPosUsd*0.0008;
+      dailyPnl += pnl; tradeCount++;
+      const cls = closeReason==='stop_loss'?'sig-sl':'sig-close';
+      pushSignal(`平仓(${closeReason})`,cls,spread);
+      position = null;
+      document.getElementById('rc-trades').textContent = tradeCount;
+    }
+  }
+
+  // Position display
+  const statusEl = document.querySelector('.badge');
+  if (position) {
+    statusEl.className = 'badge '+(position.dir==='LONG'?'badge-long':'badge-short');
+    statusEl.textContent = position.dir==='LONG'?'多仓':'空仓';
+    document.getElementById('pos-dir').textContent    = position.dir;
+    document.getElementById('pos-entry').textContent  = fmt(position.entry);
+    document.getElementById('pos-stop').textContent   = fmt(position.stop);
+    const holdMin = ((Date.now()-position.entryTime)/60000).toFixed(1);
+    document.getElementById('pos-time').textContent   = holdMin+'min';
+    const fpnl = (position.dir==='LONG'? (spread-position.entry):(position.entry-spread)) * params.maxPosUsd;
+    const fpnlEl = document.getElementById('pos-pnl');
+    fpnlEl.textContent = fmtUsd(fpnl)+' USD';
+    fpnlEl.style.color = fpnl>=0?'#68d391':'#fc8181';
+  } else {
+    statusEl.className = 'badge badge-none'; statusEl.textContent = '空仓';
+    ['pos-dir','pos-entry','pos-stop','pos-time','pos-pnl'].forEach(id=>document.getElementById(id).textContent='—');
+  }
+
+  // Daily PnL
+  const dpEl = document.getElementById('rc-dpnl');
+  dpEl.textContent = fmtUsd(dailyPnl)+' USD';
+  dpEl.style.color = dailyPnl>=0?'#68d391':'#fc8181';
+}
+
+// ─── Params ──────────────────────────────────────────────────────
+function applyParams() {
+  params.atrPeriod = +document.getElementById('p-atr').value;
+  params.atrMult   = +document.getElementById('p-mult').value;
+  params.maPeriod  = +document.getElementById('p-ma').value;
+  params.maxPosUsd = +document.getElementById('p-pos').value;
+  params.slPct     = +document.getElementById('p-sl').value / 100;
+  params.dlLimit   = +document.getElementById('p-dl').value;
+  document.getElementById('rc-dlimit').textContent = '$'+params.dlLimit;
+}
+
+// ─── Clock ───────────────────────────────────────────────────────
+function updateClock() {
+  document.getElementById('clock').textContent = new Date().toLocaleString('zh-CN',{hour12:false});
+}
+
+// ─── Init ────────────────────────────────────────────────────────
+setInterval(tick, 1500);
+setInterval(updateClock, 1000);
+updateClock();
+tick();
+</script>
+</body>
+</html>
